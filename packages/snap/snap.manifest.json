@@ -7,7 +7,7 @@
     "url": "https://github.com/MetaMask/template-snap-monorepo.git"
   },
   "source": {
-    "shasum": "Mls7DUF3AU5s5S0kSYjk+I/fHZF4IYjTx3G2J3W8974=",
+    "shasum": "DPRH5Qvr3dY+fjgFhoZxBxX529d0SVwl53wRNEOjsMM=",
     "location": {
       "npm": {
         "filePath": "dist/bundle.js",
@@ -19,6 +19,7 @@
   "initialPermissions": {
     "snap_dialog": {},
     "endowment:page-home": {},
+    "endowment:ethereum-provider": {},
     "endowment:rpc": {
       "dapps": true,
       "snaps": false
