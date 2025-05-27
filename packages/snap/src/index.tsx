@@ -1,14 +1,11 @@
 import type { OnHomePageHandler, OnUserInputHandler } from "@metamask/snaps-sdk";
 import { UserInputEventType } from "@metamask/snaps-sdk";
-import { Box, Heading, Text, Form, Input, Button } from "@metamask/snaps-sdk/jsx";
+import { Box, Heading, Text, Form, Input, Button, Divider } from "@metamask/snaps-sdk/jsx";
 
 // State to store token addresses and user info
 let tokenAddresses: string[] = [];
 let userAddress: string | null = null;
 let balanceInfo: { [address: string]: { balance: string; symbol: string; loading: boolean; error?: string } } = {};
-
-// Base Sepolia Chain ID
-const BASE_SEPOLIA_CHAIN_ID = "0x14a34"; // 84532 in hex
 
 // Predefined token address
 const QUICK_SELECT_TOKEN = "0xAF33ADd7918F685B2A82C1077bd8c07d220FFA04";
@@ -43,7 +40,7 @@ const getEthBalance = async (address: string): Promise<string> => {
   }
 };
 
-// Get token balance - simplified approach
+// Get token balance
 const getTokenBalance = async (tokenAddress: string, userAddr: string): Promise<{balance: string, symbol: string, error?: string}> => {
   try {
     console.log(`Checking token balance for ${tokenAddress}`);
@@ -51,8 +48,6 @@ const getTokenBalance = async (tokenAddress: string, userAddr: string): Promise<
     // Create the balanceOf call data
     const userAddressPadded = userAddr.slice(2).toLowerCase().padStart(64, '0');
     const data = "0x70a08231" + userAddressPadded; // balanceOf(address)
-
-    console.log(`Call data: ${data}`);
 
     const balanceResult = await ethereum.request({
       method: "eth_call",
@@ -64,8 +59,6 @@ const getTokenBalance = async (tokenAddress: string, userAddr: string): Promise<
         "latest",
       ],
     }) as string;
-
-    console.log(`Balance result: ${balanceResult}`);
 
     if (!balanceResult || balanceResult === "0x") {
       return { balance: "0", symbol: "TOKEN", error: "No response from contract" };
@@ -90,20 +83,19 @@ const getTokenBalance = async (tokenAddress: string, userAddr: string): Promise<
       }) as string;
 
       if (symbolResult && symbolResult !== "0x") {
-        // Simple symbol decoding (first try)
         const symbolHex = symbolResult.slice(2);
         if (symbolHex.length >= 64) {
-          const symbolData = symbolHex.slice(64); // Skip length prefix
+          const symbolData = symbolHex.slice(64);
           let decodedSymbol = "";
           for (let i = 0; i < symbolData.length; i += 2) {
             const charCode = parseInt(symbolData.substr(i, 2), 16);
             if (charCode === 0) break;
-            if (charCode >= 32 && charCode <= 126) { // printable ASCII
+            if (charCode >= 32 && charCode <= 126) {
               decodedSymbol += String.fromCharCode(charCode);
             }
           }
           if (decodedSymbol.length > 0) {
-            symbol = decodedSymbol.slice(0, 10); // Limit length
+            symbol = decodedSymbol.slice(0, 10);
           }
         }
       }
@@ -123,115 +115,34 @@ const getTokenBalance = async (tokenAddress: string, userAddr: string): Promise<
   }
 };
 
-// Helper function to add a token address
-const addTokenAddress = (address: string): { success: boolean; message: string } => {
-  // Validate token address format
-  const isValidAddress = address &&
-    typeof address === "string" &&
-    address.trim().length === 42 &&
-    address.trim().startsWith("0x");
-
-  if (!isValidAddress) {
-    return { success: false, message: "❌ Invalid address format! Please enter a valid Ethereum address (0x...)" };
+// Helper function to create token summary text
+const getTokenSummary = (): string => {
+  if (tokenAddresses.length === 0) {
+    return "No tokens added yet";
   }
 
-  const trimmedAddress = address.trim();
+  let summary = `Portfolio: ${tokenAddresses.length} token(s)\n\n`;
 
-  // Check if address already exists
-  if (tokenAddresses.includes(trimmedAddress)) {
-    return { success: false, message: "⚠️ This token address already exists!" };
-  }
-
-  tokenAddresses.push(trimmedAddress);
-  console.log("Added token address, total:", tokenAddresses.length);
-  return { success: true, message: "✅ Token contract address added! Click 'Check Token Balances' to load balances." };
-};
-
-// Helper function to render token addresses
-const renderTokenAddresses = () => {
-  if (tokenAddresses.length === 0) return null;
-
-  const tokenElements = [];
   for (let i = 0; i < tokenAddresses.length; i++) {
     const address = tokenAddresses[i];
     const info = balanceInfo[address];
 
-    let displayText;
     if (info) {
       if (info.loading) {
-        displayText = `🔄 ${address.slice(0, 10)}... - Loading...`;
+        summary += `🔄 ${address.slice(0, 10)}... - Loading\n`;
       } else if (info.error) {
-        displayText = `❌ ${address.slice(0, 10)}... - ${info.error}`;
+        summary += `❌ ${address.slice(0, 10)}... - Error\n`;
       } else {
-        displayText = `🪙 ${info.symbol}: ${info.balance} (${address.slice(0, 10)}...)`;
+        summary += `🪙 ${info.symbol}: ${info.balance}\n   ${address.slice(0, 15)}...${address.slice(-10)}\n`;
       }
     } else {
-      displayText = `📄 ${address.slice(0, 10)}... - Click "Check Balances" to load`;
+      summary += `📄 ${address.slice(0, 15)}...${address.slice(-10)}\n   Ready to check\n`;
     }
-
-    tokenElements.push(
-      <Text key={`token-${i}-${address.slice(0, 10)}`}>
-        {displayText}
-      </Text>
-    );
+    summary += "\n";
   }
 
-  return (
-    <Box>
-      <Text>--- Token Contract Addresses ---</Text>
-      {tokenElements}
-    </Box>
-  );
+  return summary;
 };
-
-// Helper function to build main UI
-const buildMainUI = (message?: string, showEthBalance?: string) => (
-  <Box>
-    <Heading>Token Address Manager</Heading>
-    <Text>Network: Base Sepolia (Chain ID: 84532)</Text>
-
-    {userAddress ? (
-      <Text>Connected: {userAddress.slice(0, 6)}...{userAddress.slice(-4)}</Text>
-    ) : (
-      <Text>❌ Not connected to wallet</Text>
-    )}
-
-    {showEthBalance && (
-      <Text>ETH Balance: {showEthBalance} ETH</Text>
-    )}
-
-    <Text>Enter a token contract address:</Text>
-
-    <Form name="tokenForm">
-      <Input
-        name="tokenAddress"
-        placeholder="0x..."
-        type="text"
-      />
-      <Button type="submit">Add Token Address</Button>
-    </Form>
-
-    {/* Quick select option */}
-    <Box>
-      <Text>Or select a predefined token:</Text>
-      <Button name="quickSelectToken">
-        🚀 Add Token: {QUICK_SELECT_TOKEN.slice(0, 10)}...{QUICK_SELECT_TOKEN.slice(-4)}
-      </Button>
-    </Box>
-
-    {tokenAddresses.length > 0 && (
-      <Button name="checkBalances">Check Token Balances</Button>
-    )}
-
-    {userAddress && (
-      <Button name="checkEthBalance">Check ETH Balance</Button>
-    )}
-
-    {message && <Text>{message}</Text>}
-
-    {renderTokenAddresses()}
-  </Box>
-);
 
 export const onHomePage: OnHomePageHandler = async () => {
   // Get user's address when homepage loads
@@ -240,7 +151,52 @@ export const onHomePage: OnHomePageHandler = async () => {
   const interfaceId = await snap.request({
     method: "snap_createInterface",
     params: {
-      ui: buildMainUI(),
+      ui: (
+        <Box>
+          <Heading>🪙 Token Portfolio Manager</Heading>
+          <Text>Track your ERC-20 tokens on Base Sepolia</Text>
+
+          <Divider />
+
+          <Text>🌐 Network: Base Sepolia (Chain ID: 84532)</Text>
+
+          {userAddress ? (
+            <Text>✅ Wallet: {userAddress.slice(0, 8)}...{userAddress.slice(-6)}</Text>
+          ) : (
+            <Text>❌ Wallet not connected</Text>
+          )}
+
+          <Divider />
+
+          <Text>📝 Add Token Contract Address:</Text>
+
+          <Form name="tokenForm">
+            <Input
+              name="tokenAddress"
+              placeholder="0x..."
+              type="text"
+            />
+            <Button type="submit">Add Token</Button>
+          </Form>
+
+          <Text>⚡ Quick Select:</Text>
+          <Button name="addQuickToken">Add Featured Token</Button>
+
+          <Divider />
+
+          {tokenAddresses.length > 0 && (
+            <Button name="checkAllBalances">Check Token Balances</Button>
+          )}
+
+          {userAddress && (
+            <Button name="checkEth">Check ETH Balance</Button>
+          )}
+
+          <Divider />
+
+          <Text>{getTokenSummary()}</Text>
+        </Box>
+      ),
     },
   });
 
@@ -248,108 +204,316 @@ export const onHomePage: OnHomePageHandler = async () => {
 };
 
 export const onUserInput: OnUserInputHandler = async ({ id, event }) => {
-  console.log("Received event:", event);
+  console.log("Event received:", event.type, event);
 
-  if (event.type === UserInputEventType.FormSubmitEvent) {
-    console.log("Form submitted with values:", event.value);
+  try {
+    if (event.type === UserInputEventType.FormSubmitEvent) {
+      console.log("Form submitted:", event.value);
 
-    const tokenAddress = event.value?.tokenAddress;
-    const result = addTokenAddress(tokenAddress);
+      const tokenAddress = event.value?.tokenAddress;
+      let message = "";
+      let ethBalance = "";
 
-    // Update UI with result
+      if (tokenAddress && typeof tokenAddress === "string" && tokenAddress.trim().length === 42 && tokenAddress.trim().startsWith("0x")) {
+        const trimmedAddress = tokenAddress.trim();
+
+        if (!tokenAddresses.includes(trimmedAddress)) {
+          tokenAddresses.push(trimmedAddress);
+          message = "✅ Token added successfully!";
+        } else {
+          message = "⚠️ Token already exists!";
+        }
+      } else {
+        message = "❌ Invalid address format!";
+      }
+
+      await snap.request({
+        method: "snap_updateInterface",
+        params: {
+          id,
+          ui: (
+            <Box>
+              <Heading>🪙 Token Portfolio Manager</Heading>
+              <Text>Track your ERC-20 tokens on Base Sepolia</Text>
+
+              <Divider />
+
+              <Text>🌐 Network: Base Sepolia (Chain ID: 84532)</Text>
+
+              {userAddress ? (
+                <Text>✅ Wallet: {userAddress.slice(0, 8)}...{userAddress.slice(-6)}</Text>
+              ) : (
+                <Text>❌ Wallet not connected</Text>
+              )}
+
+              <Divider />
+
+              <Text>📝 Add Token Contract Address:</Text>
+
+              <Form name="tokenForm">
+                <Input
+                  name="tokenAddress"
+                  placeholder="0x..."
+                  type="text"
+                />
+                <Button type="submit">Add Token</Button>
+              </Form>
+
+              <Text>⚡ Quick Select:</Text>
+              <Button name="addQuickToken">Add Featured Token</Button>
+
+              <Divider />
+
+              {tokenAddresses.length > 0 && (
+                <Button name="checkAllBalances">Check Token Balances</Button>
+              )}
+
+              {userAddress && (
+                <Button name="checkEth">Check ETH Balance</Button>
+              )}
+
+              <Text>📢 {message}</Text>
+
+              <Divider />
+
+              <Text>{getTokenSummary()}</Text>
+            </Box>
+          ),
+        },
+      });
+    }
+
+    if (event.type === UserInputEventType.ButtonClickEvent) {
+      console.log("Button clicked:", event.name);
+
+      if (event.name === "addQuickToken") {
+        let message = "";
+
+        if (!tokenAddresses.includes(QUICK_SELECT_TOKEN)) {
+          tokenAddresses.push(QUICK_SELECT_TOKEN);
+          message = "✅ Featured token added!";
+        } else {
+          message = "⚠️ Featured token already exists!";
+        }
+
+        await snap.request({
+          method: "snap_updateInterface",
+          params: {
+            id,
+            ui: (
+              <Box>
+                <Heading>🪙 Token Portfolio Manager</Heading>
+                <Text>Track your ERC-20 tokens on Base Sepolia</Text>
+
+                <Divider />
+
+                <Text>🌐 Network: Base Sepolia (Chain ID: 84532)</Text>
+
+                {userAddress ? (
+                  <Text>✅ Wallet: {userAddress.slice(0, 8)}...{userAddress.slice(-6)}</Text>
+                ) : (
+                  <Text>❌ Wallet not connected</Text>
+                )}
+
+                <Divider />
+
+                <Text>📝 Add Token Contract Address:</Text>
+
+                <Form name="tokenForm">
+                  <Input
+                    name="tokenAddress"
+                    placeholder="0x..."
+                    type="text"
+                  />
+                  <Button type="submit">Add Token</Button>
+                </Form>
+
+                <Text>⚡ Quick Select:</Text>
+                <Button name="addQuickToken">Add Featured Token</Button>
+
+                <Divider />
+
+                {tokenAddresses.length > 0 && (
+                  <Button name="checkAllBalances">Check Token Balances</Button>
+                )}
+
+                {userAddress && (
+                  <Button name="checkEth">Check ETH Balance</Button>
+                )}
+
+                <Text>📢 {message}</Text>
+
+                <Divider />
+
+                <Text>{getTokenSummary()}</Text>
+              </Box>
+            ),
+          },
+        });
+      }
+
+      if (event.name === "checkAllBalances" && userAddress) {
+        await snap.request({
+          method: "snap_updateInterface",
+          params: {
+            id,
+            ui: (
+              <Box>
+                <Heading>🪙 Token Portfolio Manager</Heading>
+                <Text>🔄 Checking token balances...</Text>
+                <Text>Please wait while we fetch your token information.</Text>
+              </Box>
+            ),
+          },
+        });
+
+        // Check each token balance
+        for (const address of tokenAddresses) {
+          balanceInfo[address] = { balance: "", symbol: "", loading: true };
+
+          try {
+            const tokenInfo = await getTokenBalance(address, userAddress);
+            balanceInfo[address] = {
+              balance: tokenInfo.balance,
+              symbol: tokenInfo.symbol,
+              loading: false,
+              error: tokenInfo.error
+            };
+          } catch (error) {
+            balanceInfo[address] = {
+              balance: "Error",
+              symbol: "ERROR",
+              loading: false,
+              error: "Failed to fetch balance"
+            };
+          }
+        }
+
+        await snap.request({
+          method: "snap_updateInterface",
+          params: {
+            id,
+            ui: (
+              <Box>
+                <Heading>🪙 Token Portfolio Manager</Heading>
+                <Text>Track your ERC-20 tokens on Base Sepolia</Text>
+
+                <Divider />
+
+                <Text>🌐 Network: Base Sepolia (Chain ID: 84532)</Text>
+
+                {userAddress ? (
+                  <Text>✅ Wallet: {userAddress.slice(0, 8)}...{userAddress.slice(-6)}</Text>
+                ) : (
+                  <Text>❌ Wallet not connected</Text>
+                )}
+
+                <Divider />
+
+                <Text>📝 Add Token Contract Address:</Text>
+
+                <Form name="tokenForm">
+                  <Input
+                    name="tokenAddress"
+                    placeholder="0x..."
+                    type="text"
+                  />
+                  <Button type="submit">Add Token</Button>
+                </Form>
+
+                <Text>⚡ Quick Select:</Text>
+                <Button name="addQuickToken">Add Featured Token</Button>
+
+                <Divider />
+
+                {tokenAddresses.length > 0 && (
+                  <Button name="checkAllBalances">Refresh Balances</Button>
+                )}
+
+                {userAddress && (
+                  <Button name="checkEth">Check ETH Balance</Button>
+                )}
+
+                <Text>📢 ✅ Balances updated!</Text>
+
+                <Divider />
+
+                <Text>{getTokenSummary()}</Text>
+              </Box>
+            ),
+          },
+        });
+      }
+
+      if (event.name === "checkEth" && userAddress) {
+        const ethBalance = await getEthBalance(userAddress);
+
+        await snap.request({
+          method: "snap_updateInterface",
+          params: {
+            id,
+            ui: (
+              <Box>
+                <Heading>🪙 Token Portfolio Manager</Heading>
+                <Text>Track your ERC-20 tokens on Base Sepolia</Text>
+
+                <Divider />
+
+                <Text>🌐 Network: Base Sepolia (Chain ID: 84532)</Text>
+                <Text>✅ Wallet: {userAddress.slice(0, 8)}...{userAddress.slice(-6)}</Text>
+                <Text>💰 ETH Balance: {ethBalance} ETH</Text>
+
+                <Divider />
+
+                <Text>📝 Add Token Contract Address:</Text>
+
+                <Form name="tokenForm">
+                  <Input
+                    name="tokenAddress"
+                    placeholder="0x..."
+                    type="text"
+                  />
+                  <Button type="submit">Add Token</Button>
+                </Form>
+
+                <Text>⚡ Quick Select:</Text>
+                <Button name="addQuickToken">Add Featured Token</Button>
+
+                <Divider />
+
+                {tokenAddresses.length > 0 && (
+                  <Button name="checkAllBalances">Check Token Balances</Button>
+                )}
+
+                <Button name="checkEth">Refresh ETH Balance</Button>
+
+                <Text>📢 ✅ ETH balance loaded!</Text>
+
+                <Divider />
+
+                <Text>{getTokenSummary()}</Text>
+              </Box>
+            ),
+          },
+        });
+      }
+    }
+  } catch (error) {
+    console.error("Error in onUserInput:", error);
+
+    // Fallback simple UI in case of error
     await snap.request({
       method: "snap_updateInterface",
       params: {
         id,
-        ui: buildMainUI(result.message),
+        ui: (
+          <Box>
+            <Heading>Token Portfolio Manager</Heading>
+            <Text>Error occurred. Please try again.</Text>
+            <Button name="addQuickToken">Add Featured Token</Button>
+          </Box>
+        ),
       },
     });
-  }
-
-  // Handle button clicks
-  if (event.type === UserInputEventType.ButtonClickEvent) {
-    console.log("Button clicked:", event.name);
-
-    if (event.name === "quickSelectToken") {
-      const result = addTokenAddress(QUICK_SELECT_TOKEN);
-
-      // Update UI with result
-      await snap.request({
-        method: "snap_updateInterface",
-        params: {
-          id,
-          ui: buildMainUI(result.message),
-        },
-      });
-    }
-
-    if (event.name === "checkEthBalance" && userAddress) {
-      await snap.request({
-        method: "snap_updateInterface",
-        params: {
-          id,
-          ui: buildMainUI("🔄 Checking ETH balance..."),
-        },
-      });
-
-      try {
-        const ethBalance = await getEthBalance(userAddress);
-        await snap.request({
-          method: "snap_updateInterface",
-          params: {
-            id,
-            ui: buildMainUI("✅ ETH balance loaded!", ethBalance),
-          },
-        });
-      } catch (error) {
-        await snap.request({
-          method: "snap_updateInterface",
-          params: {
-            id,
-            ui: buildMainUI("❌ Failed to get ETH balance"),
-          },
-        });
-      }
-    }
-
-    if (event.name === "checkBalances" && userAddress) {
-      await snap.request({
-        method: "snap_updateInterface",
-        params: {
-          id,
-          ui: buildMainUI("🔄 Checking token balances..."),
-        },
-      });
-
-      // Check each token balance
-      for (const address of tokenAddresses) {
-        balanceInfo[address] = { balance: "", symbol: "", loading: true };
-
-        try {
-          const tokenInfo = await getTokenBalance(address, userAddress);
-          balanceInfo[address] = {
-            balance: tokenInfo.balance,
-            symbol: tokenInfo.symbol,
-            loading: false,
-            error: tokenInfo.error
-          };
-        } catch (error) {
-          balanceInfo[address] = {
-            balance: "Error",
-            symbol: "ERROR",
-            loading: false,
-            error: "Failed to fetch"
-          };
-        }
-      }
-
-      await snap.request({
-        method: "snap_updateInterface",
-        params: {
-          id,
-          ui: buildMainUI("✅ Token balance check completed!"),
-        },
-      });
-    }
   }
 };
